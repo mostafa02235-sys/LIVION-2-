@@ -1,0 +1,126 @@
+# Builds LIVION2.apk (com.livion.game2) from the game in index.html.
+# Runs on every push to main, on version tags (v*), and manually from the Actions tab.
+name: Build LIVION 2 Android APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: livion2-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      LIVION_VERSION_CODE: ${{ github.run_number }}
+      LIVION_VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('2.0.{0}', github.run_number) }}
+    steps:
+      - name: Get the repository
+        uses: actions/checkout@v5
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Android platform 34 and build tools (runner's preinstalled SDK)
+        run: |
+          set -e
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Pack the game into the app (offline, one bundled script)
+        run: |
+          set -e
+          A=android/app/src/main/assets
+          mkdir -p "$A/fonts" build
+          python3 android/scripts/prepare_game.py index.html "$A/index.html" build/game.mjs
+          cd build
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund three@0.160.0 esbuild@0.24.0
+          npx esbuild game.mjs --bundle --format=iife --target=es2020 --minify --legal-comments=none --outfile="../$A/game.js"
+          cd ..
+          test "$(wc -c < "$A/game.js")" -gt 500000 || { echo "::error::game bundle looks too small"; exit 1; }
+          curl -fsSL --retry 3 -o "$A/fonts/Cairo.ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" \
+            || echo "::warning::Cairo font not downloaded; a fallback font will be used"
+          cp android/bridge/android.js "$A/android.js"
+          ls -la "$A" "$A/fonts"
+
+      - name: Prepare signing key
+        env:
+          KS_B64: ${{ secrets.LIVION_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.LIVION_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.LIVION_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.LIVION_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/livion.keystore"
+            {
+              echo "LIVION_KEYSTORE=$RUNNER_TEMP/livion.keystore"
+              echo "LIVION_KEYSTORE_PASSWORD=$KS_PASS"
+              echo "LIVION_KEY_ALIAS=$KEY_ALIAS"
+              echo "LIVION_KEY_PASSWORD=${KEY_PASS:-$KS_PASS}"
+            } >> "$GITHUB_ENV"
+            echo "SIGNING=release key from repository secrets" >> "$GITHUB_ENV"
+          else
+            echo "SIGNING=temporary key (repository signing secrets not set)" >> "$GITHUB_ENV"
+            echo "::warning::Signing secrets are not set, so this APK is signed with a temporary key."
+          fi
+
+      - name: Build the APK
+        run: gradle -p android assembleRelease --no-daemon --stacktrace
+
+      - name: Check the APK
+        run: |
+          set -e
+          cp android/app/build/outputs/apk/release/app-release.apk LIVION2.apk
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          "$BT/apksigner" verify --print-certs LIVION2.apk
+          "$BT/aapt2" dump badging LIVION2.apk | grep -E "^package:|application-label:|launchable-activity|sdkVersion"
+          test "$(unzip -l LIVION2.apk | grep -cE 'assets/(index.html|game.js|android.js)$')" -eq 3
+          unzip -p LIVION2.apk assets/index.html > packed.html
+          ! grep -nE 'src="https?://|href="https?://' packed.html
+          ls -la LIVION2.apk
+
+      - name: Upload LIVION2.apk (Actions artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: LIVION2-apk
+          path: LIVION2.apk
+          if-no-files-found: error
+
+      - name: Publish direct download (latest build)
+        if: github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-apk --yes --cleanup-tag || true
+          gh release create latest-apk LIVION2.apk --prerelease --target "$GITHUB_SHA" \
+            --title "LIVION 2 - latest APK (build ${{ github.run_number }})" \
+            --notes "Latest automatic build of LIVION 2 ($LIVION_VERSION_NAME, signed with: $SIGNING). On your Android phone tap LIVION2.apk below to download, then open it to install."
+
+      - name: Publish version release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" LIVION2.apk --title "LIVION 2 $GITHUB_REF_NAME" --generate-notes
