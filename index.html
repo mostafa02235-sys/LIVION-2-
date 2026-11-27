@@ -58,7 +58,11 @@ body.flying .fly{display:block}
 input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 .tg{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px}
 .close{width:100%;margin-top:6px;background:var(--acc);color:#111;font-weight:900;border:0}
-#start{position:fixed;inset:0;z-index:9;display:grid;place-items:end center;padding:24px 18px max(30px,env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(0,0,0,0) 30%,rgba(0,0,0,.85) 100%)}
+#start{position:fixed;inset:0;z-index:9;display:grid;place-items:center;padding:18px max(18px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));background:radial-gradient(120% 90% at 50% 30%,#1d2638 0%,#0a0d14 70%);overflow:auto}
+#start.ready{background:linear-gradient(180deg,rgba(0,0,0,.15) 0%,rgba(0,0,0,.78) 100%)}
+#ld{margin:10px auto 4px;width:min(420px,90%)}.ldtrack{height:10px;border-radius:6px;background:rgba(255,255,255,.12);overflow:hidden}
+#ldBar{height:100%;width:2%;background:linear-gradient(90deg,#ff7a2f,#ffb36b);transition:width .25s}#ldTxt{font-size:14px;opacity:.85;margin-top:8px}
+.qlbl{font-size:15px;opacity:.9;margin:6px 0 8px}#qstart{margin-bottom:6px}.qhint{font-size:12px;opacity:.7;margin-bottom:12px}
 #start.gone{display:none}
 .st{width:min(520px,100%);text-align:center}
 .st h1{margin:0;font-size:clamp(46px,13vw,84px);font-weight:900;line-height:1;direction:ltr;letter-spacing:.03em;text-shadow:0 6px 30px rgba(0,0,0,.6)}
@@ -113,8 +117,14 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
   <div class="st">
     <h1>LIVION <i>2</i></h1>
     <p>المرحلة ٢ — عالم ليفونيا: ٥ مدن، طرق سريعة، تلال، وبحر كبير</p>
-    <ul><li>الجوال: الجهة اليسرى للمشي · اسحب على اليمين للنظر</li><li>الكمبيوتر: WASD للحركة · اسحب بالماوس للنظر · Shift ركض · E/Q صعود ونزول</li></ul>
-    <button id="go" disabled>جارٍ بناء المدينة…</button>
+    <div id="ld"><div class="ldtrack"><div id="ldBar"></div></div><div id="ldTxt">جارٍ التحميل…</div></div>
+    <div id="menu" hidden>
+      <div class="qlbl">اختر جودة الجرافيك</div>
+      <div class="seg" id="qstart"><button data-q="low">منخفضة</button><button data-q="med">متوسطة</button><button data-q="high">عالية</button><button data-q="ultra">فائقة</button></div>
+      <div class="qhint" id="qhint">للجوالات ننصح بـ "منخفضة" أو "متوسطة"</div>
+      <ul><li>الجوال: الجهة اليسرى للمشي · اسحب على اليمين للنظر</li><li>الكمبيوتر: WASD للحركة · اسحب بالماوس للنظر · Shift ركض · E/Q صعود ونزول</li></ul>
+      <button id="go">ابدأ اللعب</button>
+    </div>
     <div id="err"></div>
   </div>
 </div>
@@ -126,25 +136,31 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
-{
+(async()=>{
+const step=async(t,p)=>{const a=document.getElementById('ldTxt'),b=document.getElementById('ldBar');if(a)a.textContent=t;if(b)b.style.width=p+'%';await new Promise(r=>setTimeout(r,40))};
+await step('تجهيز المحرك…',3);
 const $=id=>document.getElementById(id);
 let seed=1337;const rng=()=>(seed=(seed*16807)%2147483647)/2147483647;
 const R=(a,b)=>a+(b-a)*rng(), SS=THREE.MathUtils.smoothstep, clamp=THREE.MathUtils.clamp;
 let store={};try{store=JSON.parse(localStorage.getItem('livion2')||'{}')}catch(e){}
 const save=()=>{try{localStorage.setItem('livion2',JSON.stringify({q,T,auto,showFps}))}catch(e){}};
-const mobile=matchMedia('(pointer:coarse)').matches;
-let q=store.q||(mobile?'med':'high'), T=store.T??17.5, auto=!!store.auto, showFps=store.showFps??true;
+const mobile=matchMedia('(pointer:coarse)').matches||!!window.LIVION_ANDROID;
+let q=(mobile&&(store.q==='ultra'||store.q==='high'))?'low':(store.q||(mobile?'low':'high')), T=store.T??17.5, auto=!!store.auto, showFps=store.showFps??true;
 
 // ---------- renderer / scene ----------
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.55;
 renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 $('game').appendChild(renderer.domElement);
+renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();try{localStorage.setItem('livion2',JSON.stringify({q:'low'}))}catch(_){}
+ const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:999;display:grid;place-items:center;background:#0a0d14;color:#fff;font:16px Cairo,sans-serif;text-align:center;padding:24px';
+ d.innerHTML='<div><b style="font-size:22px">ذاكرة الجهاز امتلأت</b><p>الجودة كانت عالية على هذا الجهاز. رجّعناها لـ "منخفضة".</p><button style="min-height:48px;padding:0 24px;border-radius:14px;border:0;background:#ff7a2f;font:700 17px Cairo,sans-serif" onclick="location.reload()">أعد التشغيل</button></div>';document.body.appendChild(d)});
 const scene=new THREE.Scene();
 scene.fog=new THREE.Fog(0xbcc9d6,100,500);
 const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,900);
 const maxAniso=renderer.capabilities.getMaxAnisotropy();
 
+await step('رسم الخامات…',8);
 // ---------- canvas textures ----------
 function cv(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return[c,c.getContext('2d')]}
 function noise(g,w,h,a){const d=g.getImageData(0,0,w,h),p=d.data;for(let i=0;i<p.length;i+=4){const n=(Math.random()-.5)*a;p[i]+=n;p[i+1]+=n;p[i+2]+=n}g.putImageData(d,0,0)}
@@ -377,6 +393,7 @@ function buildTex(S){if(S===texRes)return;texRes=S;
  const apply=(mt,t)=>{['map','normalMap','roughnessMap','emissiveMap'].forEach(k=>mt[k]?.dispose());Object.assign(mt,{map:t.map,normalMap:t.normal,roughnessMap:t.orm,metalnessMap:t.orm,emissiveMap:t.emi});mt.needsUpdate=true};
  bMats.forEach((mt,i)=>apply(mt,facade(STY[i],S)));shopMats.forEach(mt=>apply(mt,shopTex(S)))}
 
+await step('تخطيط الجزيرة…',18);
 // ---------- city layout ----------
 const BLOCK=70,ROAD=14,P=BLOCK+ROAD,SW=5,IN=BLOCK-2*SW;
 const CITIES=[{en:'Livona City',ar:'ليفونا سيتي',cx:390,cz:-558,N:17,kind:'down',f:.97,p:[.4,2.1,4.4],force:['8,11','8,7','7,7','9,7','7,8','9,8','7,9','8,9','9,9','8,8','5,6','11,10','6,10']},
@@ -484,6 +501,7 @@ function landmark(k,bx,bz){const S=Math.sin,PI=Math.PI;
 function cyl3(x0,y0,z0,x1,y1,z1){const a=new THREE.Vector3(x0,y0,z0),b=new THREE.Vector3(x1,y1,z1),d=b.clone().sub(a),g=new THREE.CylinderGeometry(.35,.35,d.length(),8);g.translate(0,d.length()/2,0);g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize()));return g.translate(x0,y0,z0)}
 function addTree(x,z,s,y=.25){trees.push({x,y,z,s:s*R(.85,1.2),ry:R(0,6.28),c:new THREE.Color(R(.78,1),R(.88,1.05),R(.62,.88))})}
 
+await step('بناء المدن…',26);
 // ---------- per-city generator ----------
 const FU={bench:[],bin:[],hyd:[],shelter:[],tact:[],band:[],signs:[[],[],[],[]],spole:[],tl:{A:[],B:[]},names:[]};
 const onEdge=(bx,bz,ex,ez,t,n)=>({x:bx+ex*(BLOCK/2-n)+(ez?t:0),z:bz+ez*(BLOCK/2-n)+(ex?t:0)});
@@ -664,6 +682,7 @@ for(const C of CITIES.filter(c=>c.kind==='port')){const{n}=seaDir(C),n2=n,t2=[n[
  for(const b of[-120,-40,40,120])CRANES.push({x:qx+n2[0]*(HL-17)+t2[0]*b,z:qz+n2[1]*(HL-17)+t2[1]*b,y:.25,ry:QA,c:new THREE.Color(pick(['#c0392b','#d35400','#2c6fbb','#e8e8e8']))});
  for(const b of[-150,-75,0,75,150]){const x=qx+n2[0]*(HL-40)+t2[0]*b,z=qz+n2[1]*(HL-40)+t2[1]*b;lamps.push({x,z,ry:QA});pools.push({x:x+n2[0]*2.2,z:z+n2[1]*2.2,y:.28})}}
 
+await step('المطارات وسكة الحديد…',40);
 // ---------- airports ----------
 const AIRB=[],PLANES=[],AIRG={run:[],taxi:[],apron:[]};
 for(const A of AIRPORTS){const{x,z,L}=A;const rg=new THREE.PlaneGeometry(45,L);rg.attributes.uv.array.forEach((v,i,a)=>{if(i%2)a[i]=v*L/60});AIRG.run.push(rg.rotateX(-Math.PI/2).rotateY(Math.PI/2).translate(x,.03,z));
@@ -688,6 +707,7 @@ for(const st of STATIONS){const L0=RAILS.find(l=>l[0][0]===st.x&&l[0][1]===st.z|
  quayG.push(new THREE.BoxGeometry(6,1,90).rotateY(ang).translate(cx,.5,cz));SPECIAL.push({cx,cz,hw:3,hl:45,ang,y:1});
  trimLG.push(new THREE.BoxGeometry(6.5,.3,40).rotateY(ang).translate(cx,4.6,cz));for(const u of[-16,0,16])trimDG.push(new THREE.CylinderGeometry(.15,.15,3.6,8).translate(cx+ux*u+uz*1.8,2.8,cz+uz*u-ux*1.8));
  lamps.push({x:cx+uz*2.6,z:cz-ux*2.6,ry:Math.atan2(-uz,ux)});pools.push({x:cx,z:cz,y:1})}
+await step('زراعة الغابات…',46);
 // ---------- wild forests, mountain pines, swamp trees ----------
 const WILD=[],PINES=[],DEAD=[];
 for(let x=-3900;x<2800;x+=17)for(let z=-3300;z<3050;z+=17){const px=x+R(-7,7),pz=z+R(-7,7),sv=landS(px,pz);if(sv<70)continue;
@@ -697,6 +717,7 @@ for(let x=-3900;x<2800;x+=17)for(let z=-3300;z<3050;z+=17){const px=x+R(-7,7),pz
  if(h>70||(px<-2400&&pz>-1600&&pz<-900))PINES.push({x:px,y,z:pz,s:R(.8,1.4),ry:R(0,6.3),c:new THREE.Color().setHSL(R(.3,.38),R(.3,.5),R(.14,.22))});
  else{const r=rng(),v=r<.28?0:r<.6?1:r<.82?2:3;WILD.push({x:px,y,z:pz,v,s:[R(1.1,1.45),R(.9,1.2),R(.7,1),R(.95,1.2)][v],ry:R(0,6.3),c:new THREE.Color().setHSL(R(.2,.32),R(.35,.55),R(.18,.3)),lc:v===3?new THREE.Color(R(.95,1.1),R(1,1.1),R(.7,.85)):new THREE.Color(R(.78,1),R(.88,1.05),R(.62,.88))})}}
 
+await step('تجميع المباني…',54);
 // ---------- build meshes ----------
 const CH=450,ck=(x,z)=>Math.floor(x/CH)+','+Math.floor(z/CH);
 function inst(geo,mat,arr,sh,recv){const BK={},out=[],o=new THREE.Object3D();for(const a of arr){const k=ck(a.x,a.z);(BK[k]||(BK[k]=[])).push(a)}
@@ -758,6 +779,7 @@ function grassDetail(S){const[c,g]=cv(S,S),[hc,hg]=cv(S,S);g.fillStyle='#c9cbbd'
 const GD=grassDetail(1024);
 const grassMat=new THREE.MeshStandardMaterial({map:GD.map.clone(),normalMap:GD.normal.clone(),color:0x5d8038,roughness:.95});grassMat.map.repeat.set(9,9);grassMat.normalMap.repeat.set(9,9);grassMat.map.needsUpdate=grassMat.normalMap.needsUpdate=true;
 if(grassG.length)mesh(grassG,grassMat,false);
+await step('تشكيل الأرض والجبال…',62);
 // ---------- terrain (hills, beaches, seabed) ----------
 const TS=9000,TN=450,TD=TS/TN,TH=new Float32Array((TN+1)*(TN+1));
 {const tg=new THREE.PlaneGeometry(TS,TS,TN,TN).rotateX(-Math.PI/2),tp=tg.attributes.position,S0=[];
@@ -841,6 +863,7 @@ inst(new THREE.BoxGeometry(.38,.14,.85).translate(0,7.82,2.25),headMat,lamps);
 const [gC,gG]=cv(128,128),rg=gG.createRadialGradient(64,64,0,64,64,64);rg.addColorStop(0,'rgba(255,255,255,1)');rg.addColorStop(1,'rgba(255,255,255,0)');gG.fillStyle=rg;gG.fillRect(0,0,128,128);
 const poolMat=new THREE.MeshBasicMaterial({map:tex(gC),color:0xffc98a,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false});
 inst(plane,poolMat,pools.map(p=>({...p,s:11})));
+await step('الأشجار…',70);
 // ---------- realistic trees: branching wood + thousands of alpha-tested leaves ----------
 const V3=THREE.Vector3,UPV=new V3(0,1,0);
 function cyl(a,b,r0,r1,seg){const d=new V3().subVectors(b,a).normalize(),a2=a.clone().addScaledVector(d,-r0*1.6),len=b.distanceTo(a2),g=new THREE.CylinderGeometry(r1,r0,len,seg,1,false);
@@ -919,6 +942,7 @@ const PT=palmTex(1024),palmMat=new THREE.MeshStandardMaterial({map:PT,side:THREE
 const palmDepth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:PT,alphaTest:.5,side:THREE.DoubleSide}),palmBark=new THREE.MeshStandardMaterial({map:BK.map,normalMap:BK.normal,color:0xb8a585,roughness:.95});
 [palmModel(),palmModel()].forEach((M,vi)=>{const list=PALMS.filter((_,i)=>i%2===vi);if(!list.length)return;inst(M.wood,palmBark,list,true);
  for(const m of inst(M.fr,palmMat,list,true))m.customDepthMaterial=palmDepth;inst(M.coco,new THREE.MeshStandardMaterial({color:0x5a4022,roughness:.8}),list,true)});
+await step('الملاهي والعجلة…',76);
 // ---------- Ferris wheel, funfair rides ----------
 const bulbM=new THREE.MeshStandardMaterial({color:0xfff2d0,emissive:0xffd890,emissiveIntensity:.4,roughness:.3});window.__BULB=bulbM;
 const rideWhite=new THREE.MeshStandardMaterial({color:0xf4f4f2,roughness:.35,metalness:.5}),rimM=new THREE.MeshStandardMaterial({color:0xf2f2ee,roughness:.3,metalness:.6,emissive:0xfff0d8,emissiveIntensity:0});window.__RIM=rimM;
@@ -1056,6 +1080,7 @@ inst(mergeGeometries([new THREE.CylinderGeometry(.12,.22,5,5).translate(0,2.5,0)
  for(const p of PONDS){const pm=new THREE.Mesh(new THREE.PlaneGeometry(p.w,p.d).rotateX(-Math.PI/2),wm);pm.position.set(p.x,.3,p.z);scene.add(pm)}
  const sea=new THREE.Mesh(new THREE.PlaneGeometry(24000,24000).rotateX(-Math.PI/2),wm);sea.position.y=-.6;sea.receiveShadow=true;scene.add(sea)}
 
+await step('الغرف الداخلية…',80);
 // ---------- real 3D interiors: rooms + furniture streamed around the player ----------
 const mul32=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 function woodTex(){const S=512,[c,g]=cv(S,S);g.fillStyle='#fff';g.fillRect(0,0,S,S);for(let x=0;x<S;x+=S/8){const l=.82+Math.random()*.18;g.fillStyle=`rgb(${l*255|0},${l*250|0},${l*240|0})`;g.fillRect(x,0,S/8-2,S);
@@ -1175,6 +1200,7 @@ function addBooks(W,u,v,yf,ry,rnd){const RN=(a,c)=>a+(c-a)*rnd();const sh=[.065,
   _o.position.set(px+lx*c+lz*s,yf+y+.02,pz-lx*s+lz*c);_o.rotation.set(0,ry,lean);_o.scale.set(bw,bh,bd);_o.updateMatrix();bookM.setMatrixAt(bookM.count,_o.matrix);bookM.setColorAt(bookM.count,pc(rnd,'book').multiplyScalar(RN(.7,1.1)));bookM.count++;x+=bw+.003}}}
 let lastRoomC=new THREE.Vector3(1e6,0,0);buildRooms(lastRoomC);
 
+await step('السماء والإضاءة…',84);
 // ---------- sky, sun, stars ----------
 const SKYU={zen:{value:new THREE.Color()},mid:{value:new THREE.Color()},hor:{value:new THREE.Color()},glow:{value:new THREE.Color()},cLit:{value:new THREE.Color()},cDark:{value:new THREE.Color()},sunDir:{value:new THREE.Vector3(0,1,0)},sunI:{value:1},time:{value:0},cover:{value:.5}};
 const sky=new THREE.Mesh(new THREE.SphereGeometry(1,48,24),new THREE.ShaderMaterial({uniforms:SKYU,side:THREE.BackSide,depthWrite:false,fog:false,
@@ -1334,7 +1360,7 @@ $('fpst').onclick=()=>{showFps=!showFps;syncFps();save()};
 $('go').onclick=()=>{running=true;$('start').classList.add('gone');try{document.documentElement.requestFullscreen?.().catch(()=>{})}catch(e){}};
 
 // ---------- loop ----------
-{const W=4096,B=4300,k=W/(2*B),[c,g]=cv(W,W);g.fillStyle='#000';g.fillRect(0,0,W,W);g.globalCompositeOperation='lighter';
+{const W=mobile?2048:4096,B=4300,k=W/(2*B),[c,g]=cv(W,W);g.fillStyle='#000';g.fillRect(0,0,W,W);g.globalCompositeOperation='lighter';
  const P=(x,z)=>[(x+B)*k,(z+B)*k];
  for(const p of pools){const[x,y]=P(p.x,p.z),rr=12*k,gr=g.createRadialGradient(x,y,0,x,y,rr);gr.addColorStop(0,'rgba(255,200,130,.95)');gr.addColorStop(.45,'rgba(255,180,110,.4)');gr.addColorStop(1,'rgba(255,170,100,0)');g.fillStyle=gr;g.fillRect(x-rr,y-rr,2*rr,2*rr)}
  try{g.filter=`blur(${Math.round(2.5*k)}px)`}catch(e){}g.strokeStyle='rgba(255,226,180,.55)';g.lineWidth=3*k;
@@ -1349,8 +1375,9 @@ $('go').onclick=()=>{running=true;$('start').classList.add('gone');try{document.
    sh.vertexShader='varying vec3 vNLP;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n#ifdef USE_INSTANCING\nvNLP=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;\n#else\nvNLP=(modelMatrix*vec4(transformed,1.)).xyz;\n#endif');
    sh.fragmentShader='varying vec3 vNLP;\nuniform sampler2D uNLMap;\nuniform float uNight;\n'+sh.fragmentShader.replace('#include <opaque_fragment>','{vec3 nl=texture2D(uNLMap,(vNLP.xz+4300.)/8600.).rgb*exp(-max(vNLP.y-.4,0.)/7.);outgoingLight+=diffuseColor.rgb*nl*uNight*2.6;}\n#include <opaque_fragment>')};
   m.customProgramCacheKey=()=>key;m.needsUpdate=true})}
+await step('رسم الخريطة…',88);
 // ---------- world map (baked once) + minimap + full map ----------
-const MX0=-4300,MZ0=-3600,MS=7400,MW=3072,MK=MW/MS,[MAP,mg]=cv(MW,MW),M2=(x,z)=>[(x-MX0)*MK,(z-MZ0)*MK];
+const MX0=-4300,MZ0=-3600,MS=7400,MW=mobile?2048:3072,MK=MW/MS,[MAP,mg]=cv(MW,MW),M2=(x,z)=>[(x-MX0)*MK,(z-MZ0)*MK];
 {const RS=512,[tc,tg]=cv(RS,RS),img=tg.createImageData(RS,RS),c=new THREE.Color(),cA=new THREE.Color(),cB=new THREE.Color();
  for(let py=0;py<RS;py++)for(let px=0;px<RS;px++){const x=MX0+(px+.5)/RS*MS,z=MZ0+(py+.5)/RS*MS,sv=landS(x,z),i=(py*RS+px)*4;
   if(sv>=18&&groundT(x,z)<-.5)c.set('#4a8fb8');else if(sv<18){c.set('#3f8cbd').lerp(cA.set('#123e63'),clamp(-sv/450,0,1))}
@@ -1391,8 +1418,11 @@ function drawFull(){const r=fmc.getBoundingClientRect(),dpr=Math.min(2,devicePix
  const[a,b]=M2(camera.position.x,camera.position.z);arrow(fx2,a*k,b*k,-yaw,S/48)}
 $('mm').onclick=()=>{$('fmap').hidden=false;requestAnimationFrame(drawFull)};$('fmx').onclick=()=>$('fmap').hidden=true;
 $('fmap').onclick=e=>{if(e.target.id==='fmap')$('fmap').hidden=true};
+await step('تجهيز جودة الرسم…',94);
 applyQuality(q);$('tslider').value=T;setTime(T);syncAuto();syncFps();
-$('go').disabled=false;$('go').textContent='ادخل العالم';
+await step('جاهز!',100);$('ld').hidden=true;$('menu').hidden=false;$('start').classList.add('ready');
+const syncQS=()=>document.querySelectorAll('#qstart button').forEach(b=>b.classList.toggle('on',b.dataset.q===q));syncQS();
+$('qstart').onclick=async e=>{const k=e.target.dataset?.q;if(!k||k===q)return;$('qhint').textContent='جارٍ تغيير الجودة…';await new Promise(r=>setTimeout(r,30));applyQuality(k);syncQS();$('qhint').textContent=k==='ultra'?'"فائقة" للأجهزة القوية فقط':'للجوالات ننصح بـ "منخفضة" أو "متوسطة"'};
 let lodT=0,curCity=null,toastT=null;
 function cityCheck(){if(!running)return;let c=null;const p=camera.position;for(const C of CITIES)if(Math.hypot(p.x-C.cx,p.z-C.cz)<C.R*1.1+60)c=C;if(!c)for(const r of REGIONS)if(Math.hypot(p.x-r.x,p.z-r.z)<r.r)c=r;
  if(c!==curCity){curCity=c;const el=$('toast');el.innerHTML=c?`<b>${c.ar}</b><span>${c.en}</span>`:'<b>ريف ليفونيا</b><span>Livonia Countryside</span>';el.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('show'),3200)}}
@@ -1409,7 +1439,7 @@ renderer.setAnimationLoop(()=>{
  if((mmT+=dt)>.066){mmT=0;drawMini();if(!$('fmap').hidden)drawFull()}
  fc++;ft+=dt;if(ft>=.5){$('fps').textContent=Math.round(fc/ft)+' FPS';fc=0;ft=0}
 });
-}
+})().catch(e=>{const d=document.getElementById('err');if(d)d.textContent='Error: '+(e&&e.message||e);console.error(e)});
 </script>
 </body>
 </html>
