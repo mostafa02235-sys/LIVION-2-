@@ -799,8 +799,8 @@ const TS=9000,TN=450,TD=TS/TN,TH=new Float32Array((TN+1)*(TN+1));
  const[dc,dg]=cv(256,256);dg.fillStyle='#d8d8d8';dg.fillRect(0,0,256,256);noise(dg,256,256,60);for(let i=0;i<900;i++){dg.fillStyle=`rgba(${Math.random()<.5?'255,255,255':'0,0,0'},.12)`;dg.fillRect(Math.random()*256,Math.random()*256,1,3+Math.random()*4)}
  const tm=new THREE.MeshStandardMaterial({vertexColors:true,map:GD.map,normalMap:GD.normal,normalScale:new THREE.Vector2(.7,.7),roughness:.95});GD.map.repeat.set(TS/6,TS/6);GD.normal.repeat.set(TS/6,TS/6);
  const SD=(()=>{const S=mobile?1024:2048,[c,g]=cv(S,S),[hc,hg]=cv(S,S),hd=new Float32Array(S*S);
-  for(const[f,amp,ang,wob]of[[.05,1,.15,22],[.11,.45,-.35,9],[.23,.2,.6,4]]){const ca=Math.cos(ang),sa=Math.sin(ang);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const u=x*ca-y*sa,v=x*sa+y*ca;
-    hd[y*S+x]+=amp*Math.pow(Math.abs(Math.sin((u+Math.sin(v*.006+ang)*wob*3+Math.sin(v*.021)*wob)*f*.5)),.7)}}
+  const TP=6.2832/S;for(const[ax,ay,amp,wa,wm,wn]of[[26,6,1,1.3,3,1],[-12,24,.45,.9,2,5],[55,-35,.2,.6,7,4]]){for(let y=0;y<S;y++)for(let x=0;x<S;x++){
+    const w=wa*Math.sin(TP*(wm*y+wn*x))+wa*.5*Math.sin(TP*(wn*2*y-wm*x)+1.3);hd[y*S+x]+=amp*Math.pow(Math.abs(Math.sin(TP*(ax*x+ay*y)+w)),.7)}}
   const im=g.createImageData(S,S),hi=hg.createImageData(S,S),p=im.data,q=hi.data;
   for(let i=0,k=0;i<S*S;i++,k+=4){const hh=hd[i]/1.65,r=Math.random();let L=.9+hh*.12+(Math.random()-.5)*.16,tr=1,tg2=.985,tb=.95;
    if(r<.05){L*=.62;tb=.9}else if(r<.09){L*=1.18}else if(r<.1){tr=1.05;tg2=.93;tb=.86;L*=.85}
@@ -1112,7 +1112,7 @@ function waveAt(x,z,t){const dep=SEA-groundT(x,z),ocean=1-SS(landS(x,z),-40,10),
  const OU={uHT:{value:HTX},uLS:{value:LSTX},uSea:{value:SEA},uLight:{value:1}};window.__OU=OU;
  const W=WAVES.map(w=>`g(vec2(${w.dx.toFixed(4)},${w.dz.toFixed(4)}),${w.k.toFixed(5)},${w.c.toFixed(4)},${w.a.toFixed(3)},${w.q.toFixed(3)},wp.xz,gD,gN,gC);`).join('\n');
  om.onBeforeCompile=sh=>{Object.assign(sh.uniforms,OU);sh.uniforms.uT=wind;
-  const common=`uniform sampler2D uHT,uLS;uniform float uSea,uT,uLight;varying float vDep,vCrest,vOcean,vSwP;varying vec2 vWP;`;
+  const common=`uniform sampler2D uHT,uLS;uniform float uSea,uT,uLight;varying float vDep,vCrest,vOcean,vSwP,vWY;varying vec2 vWP;`;
   sh.vertexShader=common+`
   float tH(vec2 p){vec2 f=(p+4500.)/20.;ivec2 i=clamp(ivec2(floor(f)),ivec2(0),ivec2(449));vec2 u=fract(f);return mix(mix(texelFetch(uHT,i,0).r,texelFetch(uHT,i+ivec2(1,0),0).r,u.x),mix(texelFetch(uHT,i+ivec2(0,1),0).r,texelFetch(uHT,i+ivec2(1,1),0).r,u.x),u.y);}
   float lS(vec2 p){vec2 f=(p+4500.)/30.;ivec2 i=clamp(ivec2(floor(f)),ivec2(0),ivec2(299));vec2 u=fract(f);return mix(mix(texelFetch(uLS,i,0).r,texelFetch(uLS,i+ivec2(1,0),0).r,u.x),mix(texelFetch(uLS,i+ivec2(0,1),0).r,texelFetch(uLS,i+ivec2(1,1),0).r,u.x),u.y);}
@@ -1124,21 +1124,22 @@ function waveAt(x,z,t){const dep=SEA-groundT(x,z),ocean=1-SS(landS(x,z),-40,10),
    gD*=att;vec3 objectNormal=normalize(vec3(gN.x*att,1.+gN.y*att,gN.z*att));
    float sz=1.-smoothstep(.0,4.5,dep),ph=dep*1.6-uT*1.05+sin(wp.x*.011+wp.z*.007)*5.+sin(wp.x*.031-wp.z*.023)*1.6;
    float sw=(.2*sin(ph)+.09*sin(ph*.61+2.1)+.05*sin(ph*1.73+.7))*sz*(.35+.65*oc);gD.y+=sw;vSwP=ph;
-   vDep=dep+sw;vCrest=gC*att;vOcean=oc;vWP=wp.xz;`).replace('#include <begin_vertex>','vec3 transformed=position+gD;');
+   vDep=dep+sw;vCrest=gC*att;vOcean=oc;vWP=wp.xz;vWY=wp.y+gD.y;`).replace('#include <begin_vertex>','vec3 transformed=position+gD;');
   sh.fragmentShader=common+`
+  float fH(vec2 p){vec2 f=(p+4500.)/20.;ivec2 i=clamp(ivec2(floor(f)),ivec2(0),ivec2(449));vec2 u=fract(f);return mix(mix(texelFetch(uHT,i,0).r,texelFetch(uHT,i+ivec2(1,0),0).r,u.x),mix(texelFetch(uHT,i+ivec2(0,1),0).r,texelFetch(uHT,i+ivec2(1,1),0).r,u.x),u.y);}
   float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
   float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}
-  `+sh.fragmentShader.replace('#include <color_fragment>',`float dd=max(vDep,0.);vec3 shallow=vec3(.06,.62,.62),mid=vec3(.02,.33,.52),deep=vec3(.004,.07,.2);
-   vec3 wc=mix(vec3(.45,.62,.55),shallow,smoothstep(.0,.9,dd));wc=mix(wc,mid,smoothstep(.9,6.,dd));wc=mix(wc,deep,smoothstep(6.,40.,dd));wc=mix(vec3(.02,.12,.1),wc,.35+.65*vOcean);diffuseColor.rgb=wc;
-   diffuseColor.a=mix(.12,.97,smoothstep(.0,5.,dd))*smoothstep(-.02,.08,vDep);`)
+  `+sh.fragmentShader.replace('#include <color_fragment>',`float fdep=vWY-fH(vWP),dd=max(fdep,0.);vec3 shallow=vec3(.06,.62,.62),mid=vec3(.02,.33,.52),deep=vec3(.004,.07,.2);
+   vec3 wc=mix(vec3(.5,.7,.66),shallow,smoothstep(.0,1.4,dd));wc=mix(wc,mid,smoothstep(.9,6.,dd));wc=mix(wc,deep,smoothstep(6.,40.,dd));wc=mix(vec3(.02,.12,.1),wc,.35+.65*vOcean);diffuseColor.rgb=wc;
+   diffuseColor.a=mix(.04,.86,smoothstep(.05,9.,dd))*smoothstep(.0,.14,fdep);`)
   .replace('#include <normal_fragment_maps>',THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
    'vec3 mapN = normalize((texture2D(normalMap,vNormalMapUv*.9+uT*vec2(.012,.007)).xyz*2.-1.)+(texture2D(normalMap,vNormalMapUv*2.3+uT*vec2(-.02,.015)).xyz*2.-1.)+(texture2D(normalMap,vNormalMapUv*.17+uT*vec2(.002,-.003)).xyz*2.-1.)*.6);'))
   .replace('#include <opaque_fragment>',`{vec2 wq=vWP+vec2(vn(vWP*.07+uT*.05),vn(vWP*.07-uT*.04+5.))*6.;float n1=vn(wq*.6+uT*vec2(.35,.12)),n2=vn(wq*2.1-uT*vec2(.25,.55)),n3=vn(wq*5.3+uT*.4),fn=n1*.5+n2*.32+n3*.18;
-   float edge=(1.-smoothstep(.0,.22,vDep))*step(.0,vDep);float band=smoothstep(.55,1.,sin(vSwP+1.2))*(1.-smoothstep(.2,2.4,vDep));
-   float lace=smoothstep(.42,.7,fn);float shore=max(edge*(.55+.45*lace),band*lace*.9);
+   float fd=vWY-fH(vWP);float edge=smoothstep(.0,.05,fd)*(1.-smoothstep(.05,.2,fd));float band=smoothstep(.7,1.,sin(vSwP+1.2))*(1.-smoothstep(.15,1.4,fd));
+   float lace=smoothstep(.5,.75,fn);float shore=max(edge*(.4+.6*lace),band*lace*.65);
    float crest=smoothstep(.5,1.,vCrest)*smoothstep(.48,.72,fn)*vOcean;float foam=clamp(max(shore,crest),0.,1.);
    outgoingLight+=vec3(.02,.2,.18)*smoothstep(.2,.9,vCrest)*uLight*vOcean;
-   outgoingLight=mix(outgoingLight,vec3(.92,.96,.98)*(.15+.85*uLight),foam*.9);diffuseColor.a=max(diffuseColor.a,foam);}
+   outgoingLight=mix(outgoingLight,vec3(.92,.96,.98)*(.15+.85*uLight),foam*.8);diffuseColor.a=max(diffuseColor.a,foam*.85);}
   #include <opaque_fragment>`)};
  om.customProgramCacheKey=()=>'ocean2';
  const ocean=new THREE.Mesh(og,om);ocean.frustumCulled=false;ocean.receiveShadow=true;ocean.renderOrder=2;scene.add(ocean);window.__OCEAN=ocean}
@@ -1156,10 +1157,14 @@ const DUST={u:{uT:wind,uCam:{value:new THREE.Vector3()},uHT:{value:HTX},uSand:{v
  const m=new THREE.ShaderMaterial({uniforms:DUST.u,transparent:true,depthWrite:false,
   vertexShader:`uniform float uT,uBox,uRes;uniform vec3 uCam;uniform vec2 uWind;uniform sampler2D uHT,uSand;attribute vec4 aSeed;varying float vA;
   float tH(vec2 p){vec2 f=(p+4500.)/20.;ivec2 i=clamp(ivec2(floor(f)),ivec2(0),ivec2(449));vec2 u=fract(f);return mix(mix(texelFetch(uHT,i,0).r,texelFetch(uHT,i+ivec2(1,0),0).r,u.x),mix(texelFetch(uHT,i+ivec2(0,1),0).r,texelFetch(uHT,i+ivec2(1,1),0).r,u.x),u.y);}
-  void main(){float spd=mix(3.,10.,aSeed.w);vec2 base=aSeed.xy*uBox*7.+uWind*spd*uT;vec2 rel=mod(base-uCam.xz+uBox*.5,uBox)-uBox*.5;vec2 wp=uCam.xz+rel;
+  void main(){float spd=mix(5.,13.,aSeed.w);vec2 base=aSeed.xy*uBox*7.+uWind*spd*uT;vec2 rel=mod(base-uCam.xz+uBox*.5,uBox)-uBox*.5;vec2 wp=uCam.xz+rel;
    wp+=vec2(sin(uT*1.7+aSeed.z*20.),cos(uT*1.3+aSeed.x*13.))*.7;float y=tH(wp)+.05+pow(aSeed.z,2.2)*3.2+sin(uT*2.3+aSeed.x*30.)*.2;
-   float m=texture2D(uSand,(wp+4500.)/9000.).r;vA=m*(1.-smoothstep(uBox*.3,uBox*.5,length(rel)))*(.18+.45*aSeed.w);
-   vec4 mv=viewMatrix*vec4(wp.x,y,wp.y,1.);gl_Position=projectionMatrix*mv;gl_PointSize=vA<.01?0.:(1.2+aSeed.w*aSeed.w*7.)*uRes*28./max(1.,-mv.z);}`,
+   float gi=floor(uT/5.),gp=fract(uT/5.),env=smoothstep(.0,.12,gp)*(1.-smoothstep(.38,.55,gp));
+   vec2 zc=wp*.045+gi*vec2(13.1,7.7);vec2 zi=floor(zc),zf=fract(zc);zf=zf*zf*(3.-2.*zf);float h00=fract(sin(dot(zi,vec2(127.1,311.7)))*43758.5),h10=fract(sin(dot(zi+vec2(1,0),vec2(127.1,311.7)))*43758.5),h01=fract(sin(dot(zi+vec2(0,1),vec2(127.1,311.7)))*43758.5),h11=fract(sin(dot(zi+vec2(1,1),vec2(127.1,311.7)))*43758.5);
+   float zone=smoothstep(.55,.75,mix(mix(h00,h10,zf.x),mix(h01,h11,zf.x),zf.y));
+   y=tH(wp)+.03+pow(aSeed.z,3.)*1.1+sin(uT*3.1+aSeed.x*30.)*.05;
+   float m=texture2D(uSand,(wp+4500.)/9000.).r;vA=m*env*zone*(1.-smoothstep(uBox*.3,uBox*.5,length(rel)))*(.35+.5*aSeed.w);
+   vec4 mv=viewMatrix*vec4(wp.x,y,wp.y,1.);gl_Position=projectionMatrix*mv;float dist=-mv.z;gl_PointSize=(vA<.01||dist<2.5)?0.:clamp((1.+aSeed.w*1.6)*uRes*9./dist,1.,2.6*uRes);}`,
   fragmentShader:`uniform float uDay;varying float vA;void main(){vec2 c=gl_PointCoord-.5;float r=dot(c,c)*4.;if(r>1.)discard;gl_FragColor=vec4(vec3(.86,.76,.58)*(.25+.75*uDay),vA*(1.-r));}`});
  const pts=new THREE.Points(g,m);pts.frustumCulled=false;pts.renderOrder=3;scene.add(pts)}
 
