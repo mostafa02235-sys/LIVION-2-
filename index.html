@@ -433,6 +433,8 @@ function hAt(x,z){const s=landS(x,z),base=s>=60?0:s>=0?-(60-s)*.015:Math.max(-40
  if(cf>0){const dl=Math.hypot(x-LAKE.x,z-LAKE.z)-LAKE.r*(.85+.3*vnoise(x*.004,z*.004));if(dl<160)h=h+(Math.min(h,-7)-h)*(1-SS(dl,-40,160))*cf;
   const rd=polyD(x,z,RIVERS,100)-(10+vnoise(x*.01,z*.01)*14);if(rd<70)h=h+(Math.min(h,-3.2)-h)*(1-SS(rd,0,70))*cf;
   const sw=1-SS(Math.hypot(x-SWAMP.x,z-SWAMP.z),SWAMP.r*.55,SWAMP.r);if(sw>0)h=h+((vnoise(x*.013,z*.013)-.56)*3.2-h)*sw*cf}
+ if(s>8&&s<100)h+=Math.sin(Math.PI*(s-8)/92)*(vnoise(x*.03,z*.03)-.4)*1.1*SS(dc,10,60);
+ if(x<-2450&&z>-1350&&z<400){const df=clamp((-2450-x)/320,0,1)*(1-SS(Math.abs(z+470),520,850))*SS(s,20,90);h+=df*(Math.pow(Math.abs(Math.sin(x*.018+z*.006+fbm2(x*.004,z*.004)*5)),1.6)*4.5+vnoise(x*.05,z*.05)*.8)}
  const rm=1-SS(dr,9,28);return h*(1-rm)}
 function coastZ(x,sT){let a=-4000,b=5000;for(let i=0;i<40;i++){const m=(a+b)/2;if(landS(x,m)>sT)a=m;else b=m}return(a+b)/2}
 const pick=a=>a[(rng()*a.length)|0];
@@ -806,14 +808,23 @@ const TS=9000,TN=450,TD=TS/TN,TH=new Float32Array((TN+1)*(TN+1));
    if(r<.05){L*=.62;tb=.9}else if(r<.09){L*=1.18}else if(r<.1){tr=1.05;tg2=.93;tb=.86;L*=.85}
    p[k]=clamp(L*tr*235,0,255);p[k+1]=clamp(L*tg2*235,0,255);p[k+2]=clamp(L*tb*235,0,255);p[k+3]=255;const hv3=clamp(90+hh*120+(Math.random()-.5)*26,0,255);q[k]=q[k+1]=q[k+2]=hv3;q[k+3]=255}
   g.putImageData(im,0,0);hg.putImageData(hi,0,0);for(let i=0;i<140;i++){const x=Math.random()*S,y=Math.random()*S,r=2+Math.random()*5;g.fillStyle=`rgba(${pick(['250,245,235','120,105,90','200,170,150'])},.85)`;g.beginPath();g.ellipse(x,y,r,r*.7,Math.random()*3,0,7);g.fill()}
-  const m=tex(c,0,true),n=tex(toNormal(hc,S,S,1.8),0,false);m.repeat.set(TS/6,TS/6);n.repeat.set(TS/6,TS/6);return{m,n}})();
- tm.onBeforeCompile=sh=>{sh.uniforms.uSandM={value:SD.m};sh.uniforms.uSandN={value:SD.n};sh.uniforms.uT=wind;sh.uniforms.uCaus={value:1};window.__TU=sh.uniforms;
+  const m=tex(c,0,true),n=tex(toNormal(hc,S,S,2.6),0,false),hh=tex(hc,0,false);m.repeat.set(TS/6,TS/6);n.repeat.set(TS/6,TS/6);hh.repeat.set(TS/6,TS/6);return{m,n,h:hh}})();
+ window.__FP={value:Array.from({length:48},()=>new THREE.Vector4(0,0,0,0))};
+ tm.onBeforeCompile=sh=>{sh.uniforms.uSandM={value:SD.m};sh.uniforms.uSandN={value:SD.n};sh.uniforms.uSandH={value:SD.h};sh.uniforms.uFP=window.__FP;sh.uniforms.uT=wind;sh.uniforms.uCaus={value:1};window.__TU=sh.uniforms;
   sh.vertexShader='attribute vec2 aSW;varying vec2 vSW;varying vec3 vTW;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvSW=aSW;vTW=(modelMatrix*vec4(position,1.)).xyz;');
-  sh.fragmentShader='uniform sampler2D uSandM,uSandN;uniform float uT,uCaus;varying vec2 vSW;varying vec3 vTW;\n'+sh.fragmentShader.replace('#include <map_fragment>',`vec3 g1=texture2D(map,vMapUv).rgb,g2=texture2D(map,vMapUv*.231+vec2(.37,.11)).rgb,gr=mix(g1,g2,.42)*1.18;
+  sh.fragmentShader='uniform sampler2D uSandM,uSandN,uSandH;uniform vec4 uFP[48];uniform float uT,uCaus;varying vec2 vSW;varying vec3 vTW;\n'+sh.fragmentShader.replace('#include <map_fragment>',`vec3 g1=texture2D(map,vMapUv).rgb,g2=texture2D(map,vMapUv*.231+vec2(.37,.11)).rgb,gr=mix(g1,g2,.42)*1.18;
   float gf=clamp((vColor.g-max(vColor.r,vColor.b))*9.,0.,1.);float sfac=vSW.x*(1.-gf);
-  vec3 sd=mix(texture2D(uSandM,vMapUv*.5).rgb,texture2D(uSandM,vMapUv*.11+vec2(.21,.63)).rgb,.4)*1.1;
-  diffuseColor.rgb*=mix(mix(vec3(dot(gr,vec3(.33))),gr,gf),sd,sfac);`).replace('#include <normal_fragment_maps>',THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;','vec3 mapN = mix(texture2D(normalMap,vNormalMapUv).xyz,texture2D(uSandN,vNormalMapUv*.5).xyz,sfac)*2.-1.;'))
-   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.22,vSW.y*vSW.x);')
+  vec2 pomOff=vec2(0.);float fpH=0.;vec2 suv0=vMapUv*.5,pgx=dFdx(suv0),pgy=dFdy(suv0);vec3 Vw=cameraPosition-vTW;float vdist=length(Vw);
+  if(sfac>.02&&vdist<45.){vec3 V=Vw/vdist;float hsc=.06*(1.-smoothstep(25.,45.,vdist));vec2 Pd=vec2(V.x,-V.z)/max(V.y,.22)*hsc/12.;
+   float lay=1./14.,cur=0.;vec2 uvc=suv0;float hc=1.-textureGrad(uSandH,uvc,pgx,pgy).r;
+   for(int i=0;i<14;i++){if(cur>=hc)break;uvc-=Pd*lay;hc=1.-textureGrad(uSandH,uvc,pgx,pgy).r;cur+=lay;}pomOff=(suv0-uvc)*sfac;}
+  if(sfac>.02&&vdist<40.){for(int i=0;i<48;i++){vec4 f=uFP[i];if(f.w<.01)continue;vec2 d=vTW.xz-f.xy;if(dot(d,d)>.2)continue;
+    vec2 l=vec2(dot(d,vec2(cos(f.z),-sin(f.z))),dot(d,vec2(-sin(f.z),-cos(f.z))));float e=min(length((l-vec2(0.,-.085))/vec2(.043,.052)),length((l-vec2(.008,.055))/vec2(.05,.078)));
+    fpH+=((1.-smoothstep(.7,1.,e))*-.022+smoothstep(.92,1.05,e)*(1.-smoothstep(1.05,1.4,e))*.007)*f.w;}fpH*=sfac;}
+  vec3 sd=mix(texture2D(uSandM,suv0-pomOff).rgb,texture2D(uSandM,vMapUv*.11+vec2(.21,.63)).rgb,.4)*1.1*(1.+fpH*9.);
+  diffuseColor.rgb*=mix(mix(vec3(dot(gr,vec3(.33))),gr,gf),sd,sfac);`).replace('#include <normal_fragment_maps>',THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;','vec3 mapN = mix(texture2D(normalMap,vNormalMapUv).xyz,texture2D(uSandN,vNormalMapUv*.5-pomOff).xyz,sfac)*2.-1.;')+`
+  {vec3 dpx=dFdx(-vViewPosition),dpy=dFdy(-vViewPosition);float dhx=dFdx(fpH),dhy=dFdy(fpH);vec3 r1=cross(dpy,normal),r2=cross(normal,dpx);float det=dot(dpx,r1);vec3 gv=sign(det)*(dhx*r1+dhy*r2);normal=normalize(abs(det)*normal-gv*1.6);}`)
+   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.22,vSW.y*vSW.x);roughnessFactor=mix(roughnessFactor,roughnessFactor*.35,step(.985,fract(sin(dot(floor(vTW.xz*55.),vec2(12.99,78.23)))*43758.5))*sfac*(1.-smoothstep(8.,22.,vdist)));')
    .replace('#include <opaque_fragment>',`{float uw=clamp((-.6-vTW.y)/7.,0.,1.);if(vTW.y<-.55){vec2 p=vTW.xz*.33;float c1=0.;for(int i=0;i<3;i++){vec2 q=p+vec2(sin(p.y*1.3+uT*.9),cos(p.x*1.1-uT*.7))*.6;c1+=pow(1.-abs(sin(q.x*2.+uT*.5)*sin(q.y*2.-uT*.4)),7.);p=p*1.7+3.1;}
     outgoingLight+=vec3(.75,.95,1.)*c1*.22*(1.-uw)*uCaus*smoothstep(-.55,-.9,vTW.y);outgoingLight=mix(outgoingLight,outgoingLight*vec3(.55,.85,.9),uw*.6);}}
    #include <opaque_fragment>`)};tm.customProgramCacheKey=()=>'terrain3';
@@ -1404,11 +1415,15 @@ const blocked=(x,z,y)=>{for(const c of colliders)if(x>c.x0-.35&&x<c.x1+.35&&z>c.
 const LIM=4400;
 const LIMX=[-4300,3300],LIMZ=[-3600,3500];
 function tryMove(dx,dz){const nx=clamp(pos.x+dx,-LIM,LIM),nz=clamp(pos.z+dz,-LIM,LIM);if(!blocked(nx,nz,pos.y)){pos.x=nx;pos.z=nz}}
+let fpI=0,fpSide=1,fpDist=0;const fpLast=new THREE.Vector3();
+function isSand(x,z){if(groundAt(x,z)>.15)return false;const sv=landS(x,z);return(sv>-3&&sv<72)||(x<-2450&&z>-1350&&z<400&&sv>20)}
 function update(dt){
  let mx=jx,mz=jy;if(keys.KeyW||keys.ArrowUp)mz-=1;if(keys.KeyS||keys.ArrowDown)mz+=1;if(keys.KeyA||keys.ArrowLeft)mx-=1;if(keys.KeyD||keys.ArrowRight)mx+=1;
  const len=Math.hypot(mx,mz);if(len>1){mx/=len;mz/=len}
  const swim=!flying&&groundAt(pos.x,pos.z)<-1.25,fast=!swim&&(sprint||keys.ShiftLeft||keys.ShiftRight),spd=(flying?28:swim?2.2:4.6)*(fast?(flying?2.6:2):1),s=Math.sin(yaw),c=Math.cos(yaw);
  tryMove((s*mz+c*mx)*spd*dt,0);tryMove(0,(c*mz-s*mx)*spd*dt);
+ if(!flying){const mv=Math.hypot(pos.x-fpLast.x,pos.z-fpLast.z);fpLast.set(pos.x,0,pos.z);if(mv<3){fpDist+=mv;if(fpDist>.72&&isSand(pos.x,pos.z)&&groundAt(pos.x,pos.z)>-.45){fpDist=0;fpSide=-fpSide;
+  const F=window.__FP.value;F[fpI].set(pos.x+Math.cos(yaw)*fpSide*.11,pos.z-Math.sin(yaw)*fpSide*.11,yaw+fpSide*.06,1);fpI=(fpI+1)%F.length}}}
  camera.position.copy(pos);
  if(flying){const v=((up||keys.KeyE||keys.Space)?1:0)-((dn||keys.KeyQ)?1:0);const ny=clamp(pos.y+v*spd*.6*dt,2,400);if(!blocked(pos.x,pos.z,ny))pos.y=ny;camera.position.copy(pos)}
  else if(groundAt(pos.x,pos.z)<-1.25){const w=waveAt(pos.x,pos.z,wind.value);pos.y+=(w.y+.3-pos.y)*Math.min(1,dt*6);camera.position.copy(pos);camera.rotation.z=w.nx*.15}
