@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);          // save games and settings (localStorage)
         s.setDatabaseEnabled(true);
         s.setAllowFileAccess(true);
+        s.setAllowFileAccessFromFileURLs(true); // lets the game load its own model files (adam/*.glb) from the APK
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);

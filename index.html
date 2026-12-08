@@ -47,6 +47,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#111;font-weight:7
 .rb button{height:64px;border-radius:50%;padding:0;font-size:14px;font-weight:700}
 .fly{display:none}
 body.flying .fly{display:block}
+body.flying .walkonly{display:none}
 #panel{position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.35);z-index:5}
 #panel[hidden]{display:none}
 .card{width:min(420px,92vw);max-height:88vh;overflow:auto;background:rgba(14,16,20,.9);border:1px solid var(--line);border-radius:22px;padding:20px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
@@ -93,6 +94,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
     <button id="down" class="fly">نزول</button>
     <button id="mode">طيران</button>
     <button id="sprint">ركض</button>
+    <button id="jump" class="walkonly">قفز</button>
   </div>
 </div>
 <div id="fmap" hidden>
@@ -136,6 +138,8 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 (async()=>{
 const step=async(t,p)=>{const a=document.getElementById('ldTxt'),b=document.getElementById('ldBar');if(a)a.textContent=t;if(b)b.style.width=p+'%';await new Promise(r=>setTimeout(r,40))};
 await step('تجهيز المحرك…',3);
@@ -1835,18 +1839,45 @@ const LIMX=[-4300,3300],LIMZ=[-3600,3500];
 function tryMove(dx,dz){const nx=clamp(pos.x+dx,-LIM,LIM),nz=clamp(pos.z+dz,-LIM,LIM);if(!blocked(nx,nz,pos.y)){pos.x=nx;pos.z=nz}}
 let fpI=0,fpSide=1,fpDist=0;const fpLast=new THREE.Vector3();
 function isSand(x,z){if(groundAt(x,z)>.15)return false;const sv=landS(x,z);return(sv>-3&&sv<72)||(sv>20&&desertM(x,z)>.3)}
+let jumpReq=false;
+const angWrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),_tgt=new THREE.Vector3();
+function stampFoot(x,z,ang){if(!isSand(x,z)||groundAt(x,z)<=-.45)return;fpSide=-fpSide;const F=window.__FP.value;F[fpI].set(x+Math.cos(ang)*fpSide*.11,z-Math.sin(ang)*fpSide*.11,ang+fpSide*.06,1);fpI=(fpI+1)%F.length}
 function update(dt){
  let mx=jx,mz=jy;if(keys.KeyW||keys.ArrowUp)mz-=1;if(keys.KeyS||keys.ArrowDown)mz+=1;if(keys.KeyA||keys.ArrowLeft)mx-=1;if(keys.KeyD||keys.ArrowRight)mx+=1;
- const len=Math.hypot(mx,mz);if(len>1){mx/=len;mz/=len}
- const swim=!flying&&groundAt(pos.x,pos.z)<-1.25,fast=!swim&&(sprint||keys.ShiftLeft||keys.ShiftRight),spd=(flying?28:swim?2.2:4.6)*(fast?(flying?2.6:2):1),s=Math.sin(yaw),c=Math.cos(yaw);
- tryMove((s*mz+c*mx)*spd*dt,0);tryMove(0,(c*mz-s*mx)*spd*dt);
- if(!flying){const mv=Math.hypot(pos.x-fpLast.x,pos.z-fpLast.z);fpLast.set(pos.x,0,pos.z);if(mv<3){fpDist+=mv;if(fpDist>.72&&isSand(pos.x,pos.z)&&groundAt(pos.x,pos.z)>-.45){fpDist=0;fpSide=-fpSide;
-  const F=window.__FP.value;F[fpI].set(pos.x+Math.cos(yaw)*fpSide*.11,pos.z-Math.sin(yaw)*fpSide*.11,yaw+fpSide*.06,1);fpI=(fpI+1)%F.length}}}
- camera.position.copy(pos);
- if(flying){const v=((up||keys.KeyE||keys.Space)?1:0)-((dn||keys.KeyQ)?1:0);const ny=clamp(pos.y+v*spd*.6*dt,2,400);if(!blocked(pos.x,pos.z,ny))pos.y=ny;camera.position.copy(pos)}
- else if(groundAt(pos.x,pos.z)<-1.25){const w=waveAt(pos.x,pos.z,wind.value);pos.y+=(w.y+.3-pos.y)*Math.min(1,dt*6);camera.position.copy(pos);camera.rotation.z=w.nx*.15}
- else{const g=groundAt(pos.x,pos.z)+1.7;pos.y+=(g-pos.y)*Math.min(1,dt*12);bob+=dt*Math.min(1,len)*(fast?14:9);camera.position.copy(pos);camera.position.y+=Math.sin(bob)*.045*Math.min(1,len)}
- camera.rotation.set(pitch,yaw,0,'YXZ');
+ let len=Math.hypot(mx,mz);if(len>1){mx/=len;mz/=len;len=1}
+ const s=Math.sin(yaw),c=Math.cos(yaw),dx=s*mz+c*mx,dz=c*mz-s*mx;
+ if(flying||!ADAM.ready){
+  if(ADAM.ready)ADAM.holder.visible=false;
+  const swim=!flying&&groundAt(pos.x,pos.z)<-1.25,fast=!swim&&(sprint||keys.ShiftLeft||keys.ShiftRight),spd=(flying?28:swim?2.2:4.6)*(fast?(flying?2.6:2):1);
+  tryMove(dx*spd*dt,0);tryMove(0,dz*spd*dt);
+  if(!flying){const mv=Math.hypot(pos.x-fpLast.x,pos.z-fpLast.z);fpLast.set(pos.x,0,pos.z);if(mv<3){fpDist+=mv;if(fpDist>.72){fpDist=0;stampFoot(pos.x,pos.z,yaw)}}}
+  camera.position.copy(pos);
+  if(flying){const v=((up||keys.KeyE||keys.Space)?1:0)-((dn||keys.KeyQ)?1:0);const ny=clamp(pos.y+v*spd*.6*dt,2,400);if(!blocked(pos.x,pos.z,ny))pos.y=ny;camera.position.copy(pos)}
+  else if(groundAt(pos.x,pos.z)<-1.25){const w=waveAt(pos.x,pos.z,wind.value);pos.y+=(w.y+.3-pos.y)*Math.min(1,dt*6);camera.position.copy(pos);camera.rotation.z=w.nx*.15}
+  else{const g=groundAt(pos.x,pos.z)+1.7;pos.y+=(g-pos.y)*Math.min(1,dt*12);bob+=dt*Math.min(1,len)*(fast?14:9);camera.position.copy(pos);camera.position.y+=Math.sin(bob)*.045*Math.min(1,len)}
+  camera.rotation.set(pitch,yaw,0,'YXZ');return}
+ // ---- third person: Adam ----
+ const A=ADAM;A.holder.visible=true;
+ const g=groundAt(pos.x,pos.z),water=g<-1.25,run=!water&&(sprint||keys.ShiftLeft||keys.ShiftRight||len>.82);
+ let spd=0;if(len>.08)spd=water?2.1*len:run?A.runV*((sprint||keys.ShiftLeft)?1.35:1):A.walkV*Math.max(.55,len/.82);
+ if(spd>0){const ox=pos.x,oz=pos.z;tryMove(dx/len*spd*dt,0);tryMove(0,dz/len*spd*dt);const mv=Math.hypot(pos.x-ox,pos.z-oz);if(mv<spd*dt*.3)spd*=.3;
+  const tgt=Math.atan2(dx,dz);A.face+=angWrap(tgt-A.face)*Math.min(1,dt*(run?9:7))}
+ if((jumpReq||keys.Space)&&!A.air&&!water){A.air=true;A.vy=5.2;play('jump',.12)}jumpReq=false;
+ if(water){const w=waveAt(pos.x,pos.z,wind.value);A.feet+=(w.y-1.32-A.feet)*Math.min(1,dt*5);A.air=false;A.vy=0}
+ else if(A.air){A.vy-=13.5*dt;A.feet+=A.vy*dt;if(A.feet<=g&&A.vy<0){A.feet=g;A.air=false}}
+ else{if(A.feet>g+.6){A.air=true;A.vy=0}else A.feet+=(g-A.feet)*Math.min(1,dt*14)}
+ pos.y=A.feet+1.7;
+ A.holder.position.set(pos.x,A.feet,pos.z);A.holder.rotation.y=A.face;
+ const st=water?'swim':A.air?'jump':spd<.1?'idle':run?'run':'walk';if(st!=='jump'||A.cur!=='jump')play(st,st==='jump'?.12:.28);
+ const ac=A.act[A.cur];if(ac){ac.timeScale=A.cur==='walk'?clamp(spd/A.walkV,.6,1.6):A.cur==='run'?clamp(spd/A.runV,.7,1.5):A.cur==='jump'?.72:1}
+ A.mixer.update(dt);
+ if(!A.air&&!water&&spd>0){fpDist+=spd*dt;if(fpDist>(run?.95:.7)){fpDist=0;stampFoot(pos.x,pos.z,A.face+Math.PI)}}
+ // camera boom behind Adam, avoids walls
+ const el=clamp(.28-pitch,-.35,1.25),tx=pos.x,ty=A.feet+1.55,tz=pos.z,ox=Math.sin(yaw)*Math.cos(el),oy=Math.sin(el),oz=Math.cos(yaw)*Math.cos(el);
+ let D=A.camD;for(let d=.8;d<=A.camD;d+=.35){if(blocked(tx+ox*d,tz+oz*d,ty+oy*d)){D=Math.max(.8,d-.35);break}}
+ A.camCur=A.camCur?A.camCur+(D-A.camCur)*Math.min(1,dt*(D<A.camCur?20:4)):D;const d=A.camCur;
+ let cy=ty+oy*d;const gy=Math.max(groundAt(tx+ox*d,tz+oz*d),water?SEA:-50)+.35;if(cy<gy)cy=gy;
+ camera.position.set(tx+ox*d+Math.cos(yaw)*.35,cy,tz+oz*d-Math.sin(yaw)*.35);camera.rotation.set(-el*.82+.05,yaw,0,'YXZ');
 }
 // touch
 const tl=$('touch'),joy=$('joy'),knob=$('knob');let joyId=null,lookId=null,jo={x:0,y:0},ll={x:0,y:0};
@@ -1864,9 +1895,9 @@ tl.addEventListener('mousedown',e=>{mdrag=true;mp={x:e.clientX,y:e.clientY}});
 addEventListener('mouseup',()=>mdrag=false);
 addEventListener('mousemove',e=>{if(!mdrag)return;look(e.clientX-mp.x,e.clientY-mp.y);mp={x:e.clientX,y:e.clientY}});
 const hold=(id,f)=>{const b=$(id);b.addEventListener('pointerdown',e=>{e.preventDefault();f(true);b.classList.add('on')});for(const ev of['pointerup','pointerleave','pointercancel'])b.addEventListener(ev,()=>{f(false);b.classList.remove('on')})};
-hold('sprint',v=>sprint=v);hold('up',v=>up=v);hold('down',v=>dn=v);
+hold('sprint',v=>sprint=v);hold('jump',v=>{if(v)jumpReq=true});hold('up',v=>up=v);hold('down',v=>dn=v);
 $('mode').onclick=()=>{flying=!flying;document.body.classList.toggle('flying',flying);$('mode').textContent=flying?'مشي':'طيران';
- if(flying)pos.y=Math.max(pos.y,groundAt(pos.x,pos.z)+30);else{pos.y=groundAt(pos.x,pos.z)+1.7;if(blocked(pos.x,pos.z,pos.y)){pos.set(CITIES[0].cx+BLOCK/2-2.5,1.95,CITIES[0].cz)}}};
+ if(flying)pos.y=Math.max(pos.y,groundAt(pos.x,pos.z)+30);else{pos.y=groundAt(pos.x,pos.z)+1.7;ADAM.feet=pos.y-1.7;ADAM.air=false;if(blocked(pos.x,pos.z,pos.y)){pos.set(CITIES[0].cx+BLOCK/2-2.5,1.95,CITIES[0].cz)}}};
 
 // ---------- settings UI ----------
 $('gear').onclick=()=>$('panel').hidden=false;$('closeP').onclick=()=>$('panel').hidden=true;
@@ -1945,6 +1976,24 @@ function drawFull(){const r=fmc.getBoundingClientRect(),dpr=Math.min(2,devicePix
  const[a,b]=M2(camera.position.x,camera.position.z);arrow(fx2,a*k,b*k,-yaw,S/48)}
 $('mm').onclick=()=>{$('fmap').hidden=false;requestAnimationFrame(drawFull)};$('fmx').onclick=()=>$('fmap').hidden=true;
 $('fmap').onclick=e=>{if(e.target.id==='fmap')$('fmap').hidden=true};
+// ---------- ADAM: Tripo character (rigged, mocap clips) ----------
+const ADAM={ready:false,face:0,feet:.25,vy:0,air:false,cur:'',camD:4.3};
+{const loadBin=u=>new Promise((res,rej)=>{const x=new XMLHttpRequest();x.open('GET',u);x.responseType='arraybuffer';x.onload=()=>(x.status===200||x.status===0)&&x.response&&x.response.byteLength?res(x.response):rej(new Error(u+' '+x.status));x.onerror=()=>rej(new Error('xhr '+u));x.send()});
+ try{await step('تجهيز آدم…',91);const GL=new GLTFLoader();GL.setMeshoptDecoder(MeshoptDecoder);const parse=b=>new Promise((res,rej)=>GL.parse(b,'',res,rej));await MeshoptDecoder.ready;
+  const g=await parse(await loadBin('adam/adam.glb')),root=g.scene;
+  root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.frustumCulled=false;const m=o.material;if(m){m.envMapIntensity=.9;if(m.map)m.map.anisotropy=4}}});
+  root.updateMatrixWorld(true);const bb=new THREE.Box3().setFromObject(root),H=bb.max.y-bb.min.y,sc=1.82/H;root.scale.setScalar(sc);root.position.y=-bb.min.y*sc;
+  const inner=new THREE.Group(),holder=new THREE.Group();inner.add(root);holder.add(inner);scene.add(holder);root.updateMatrixWorld(true);
+  const hips=root.getObjectByName('mixamorigHips');const pq=new THREE.Quaternion();if(hips&&hips.parent)hips.parent.getWorldQuaternion(pq);
+  const mixer=new THREE.AnimationMixer(root),act={},nat={};
+  for(const k of['idle','walk','run','jump','swim']){try{const a=await parse(await loadBin('adam/'+k+'.glb'));let c=a.animations[0];if(!c)continue;if(k==='jump'){c=THREE.AnimationUtils.subclip(c,'jump',12,28,30);const ht=c.tracks.find(t=>/Hips\.position$/.test(t.name));if(ht){const v=ht.values,b0=v[1];for(let i=1;i<v.length;i+=3)v[i]=Math.min(v[i],b0)}}c.name=k;
+    const tr=c.tracks.find(t=>/Hips\.position$/.test(t.name));if(tr){const v=tr.values,n=v.length/3,d=new THREE.Vector3(v[(n-1)*3]-v[0],0,v[(n-1)*3+2]-v[2]);
+     if(k==='walk'||k==='run'){const w=d.clone().applyQuaternion(pq).multiplyScalar(sc);nat[k]=Math.max(.5,w.length()/c.duration);if(k==='walk'&&w.length()>.05)inner.rotation.y=-Math.atan2(w.x,w.z)}
+     for(let i=0;i<n;i++){v[i*3]=v[0];v[i*3+2]=v[2]}}
+    const ac=mixer.clipAction(c);if(k==='jump'){ac.setLoop(THREE.LoopOnce,1);ac.clampWhenFinished=true}act[k]=ac}catch(e){console.warn('clip',k,e)}}
+  if(act.idle){Object.assign(ADAM,{ready:true,holder,mixer,act,nat});ADAM.walkV=Math.min(1.9,Math.max(1.2,nat.walk||1.4));ADAM.runV=Math.min(6.2,Math.max(4.2,nat.run||5));play('idle',0)}
+ }catch(e){console.warn('Adam not loaded',e)}}
+function play(k,f=.25){const A=ADAM;if(!A.act[k]||A.cur===k)return;const n=A.act[k],o=A.act[A.cur];n.reset();n.enabled=true;n.setEffectiveWeight(1);n.play();if(o)o.crossFadeTo(n,f,false);else n.fadeIn(f);A.cur=k}
 await step('تجهيز جودة الرسم…',94);
 applyQuality(q);$('tslider').value=T;setTime(T);syncAuto();syncFps();
 await step('جاهز!',100);$('ld').hidden=true;$('menu').hidden=false;$('start').classList.add('ready');

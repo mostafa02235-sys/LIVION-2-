@@ -64,6 +64,7 @@ jobs:
           curl -fsSL --retry 3 -o "$A/fonts/Cairo.ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" \
             || echo "::warning::Cairo font not downloaded; a fallback font will be used"
           cp android/bridge/android.js "$A/android.js"
+          mkdir -p "$A/adam" && cp adam/*.glb "$A/adam/"
           ls -la "$A" "$A/fonts"
 
       - name: Prepare signing key
